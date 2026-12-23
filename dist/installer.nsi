@@ -97,7 +97,34 @@ Function EqualizerAPOPage
     nsDialogs::Show
 FunctionEnd
 
+; Stops until G-EQ has been quit. Closing its window only hides it to the tray, and Windows
+; will not replace a running exe: a silent update used to leave the old app in place, report
+; success and register the new version. Testing the file itself, rather than looking for a
+; process, also covers old versions and copies run by another user.
+!macro RequireAppClosed
+    ${If} ${FileExists} "$INSTDIR\${APP_EXE}"
+        ${Do}
+            ClearErrors
+            FileOpen $0 "$INSTDIR\${APP_EXE}" a
+            ${IfNot} ${Errors}
+                FileClose $0
+                ${ExitDo}
+            ${EndIf}
+            MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL \
+                "G-EQ is still running.$\r$\n$\r$\nRight-click its icon in the system tray (next to the clock) and choose Quit, then click Retry." \
+                /SD IDCANCEL IDRETRY +3
+            SetErrorLevel 2
+            Abort "G-EQ is still running. Nothing was changed."
+        ${Loop}
+    ${EndIf}
+!macroend
+
 ; ── Install ───────────────────────────────────────────────────────────────────
+
+; First, so nothing at all is changed if the user cancels.
+Section "-Check"
+    !insertmacro RequireAppClosed
+SectionEnd
 
 Section "EqualizerAPO" SEC_EQAPO
 
@@ -174,6 +201,8 @@ FunctionEnd
 ; ── Uninstall ─────────────────────────────────────────────────────────────────
 
 Section "Uninstall"
+
+    !insertmacro RequireAppClosed
 
     ; "Launch with Windows" is a scheduled task from 3.0.3 on (a Run value could never fire —
     ; the app is requireAdministrator and Windows skips elevated Run entries at logon).
