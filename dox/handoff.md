@@ -78,6 +78,23 @@ weeks.
    there either. Lower priority than it sounds — neither platform has run on real
    hardware yet.
 
+7. **Three preset/volume bugs fixed 2026-12-23, unreleased.**
+   - *Uninstalling deleted custom presets.* They were saved in the install folder,
+     which the uninstaller removes. They now live in `%AppData%\GamingEqualizer\Presets`;
+     `PresetManager` owns all reads, saves and deletes, and moves old ones across on
+     launch. **The new version must be launched once before uninstalling** — uninstalling
+     3.0.4 or earlier still deletes them. A user preset may now replace a built-in of the
+     same name, and deleting it restores the built-in.
+   - *Custom presets lost their ✕ after a restart* (or after hiding/showing any preset).
+     All chips are now built in one place, `AddChip`.
+   - *Boosted presets could clip.* The fixed -6 dB preamp is now a floor: `EqHeadroom`
+     computes the combined curve's peak and turns down by that much when it is larger.
+     PUBG goes to -9.1 dB, Bass Boost -8.4, FPS -6.3; the rest are unchanged. Sound Boost
+     is still added on top, so it can still clip.
+   Preset storage and preamp values were tested with a console harness linking the real
+   source. **The ✕ buttons have not been seen on screen**, and the macOS/Linux preamp
+   change is compile-verified only.
+
 **The README is no longer a stub.** It now carries the layout, the build, and
 the full release runbook including the two staging steps that have bitten every
 release (the `app-icon.ico` copy `makensis` needs, and quitting from the tray
@@ -783,7 +800,7 @@ Scheduler. If elevation is ever dropped, a plain Run value would work again and
 - **Per-ear calibration:** Each ear tested separately (7 frequencies × 2 ears = 14 steps). Signal is panned hard left/right via `PanningSampleProvider(monoSignalGenerator)`. Results stored as `LastCalibrationLeft[10]` + `LastCalibrationRight[10]`. Average stored in `LastCalibration[10]` for slider display. `EQConfigWriter.ApplyPerEar` writes `Channel: L` / `Channel: R` / `Channel: ALL` blocks. When the user subsequently switches presets, `BlendWithPreset` adds the per-ear deviation `(calSide[i] - calAvg[i])` on top of the preset gains — so calibration persists as a transparent hearing-correction layer across preset changes.
 - **Onboarding:** `AppSettings.HasCompletedOnboarding` (default `false`). `App.xaml.cs` shows `OnboardingWizard` after `MainWindow` is shown on first run. If the user opts in to calibration on the final step, `MainWindow.OpenCalibrationWizard()` is called immediately after.
 - **State storage:** `%AppData%\GamingEqualizer\AppSettings.json` — active preset, on/off state, band gains, launch-with-Windows flag, per-ear calibration, onboarding flag, `BoostDb`, `BoostEnabled`.
-- **Sound Boost:** `BoostDb` (0–20 dB, default 0) folds into the EqualizerAPO `Preamp:` line as `Preamp: (-6 + boostDb) dB`. The `-6 dB` base headroom is always present to prevent clipping. `EQConfigWriter.Apply` and `ApplyPerEar` both accept `boostDb = 0f` as a default. `BoostEnabled` gates whether boost is applied — toggle button in titlebar, checkbox + slider in the inline Settings panel. Since Settings is now inline in MainWindow, boost changes call `RefreshBoostButton()` and `ApplyCurrentGains()` directly (no callback needed).
+- **Sound Boost:** `BoostDb` (0–20 dB, default 0) folds into the EqualizerAPO `Preamp:` line as `Preamp: (base + boostDb) dB`. The base is `EqHeadroom.PreampDb`: -6 dB, or lower when the combined EQ curve peaks above +6 dB. Boost itself is not compensated, so it can still clip. `EQConfigWriter.Apply` and `ApplyPerEar` both accept `boostDb = 0f` as a default. `BoostEnabled` gates whether boost is applied — toggle button in titlebar, checkbox + slider in the inline Settings panel. Since Settings is now inline in MainWindow, boost changes call `RefreshBoostButton()` and `ApplyCurrentGains()` directly (no callback needed).
 - **Titlebar color:** All windows call `DwmHelper.ApplyDarkTitlebar(this)` in `OnSourceInitialized`. The color `#1a0533` is stored as COLORREF `0x00330519` in `DwmHelper.cs`. Windows 11 only — on older Windows it silently no-ops.
 - **App icon:** Set programmatically in `MainWindow` constructor via `BitmapFrame.Create("pack://application:,,,/Assets/app-icon.ico")` — avoids the .NET 10 XAML crash. `<ApplicationIcon>` in .csproj handles the exe/taskbar icon. Tray icons are `<Resource>` (embedded) and loaded via `Application.GetResourceStream(pack://...)` in `TrayController` — required for single-file publish.
 - **Custom icon design:** Shield shape with 7 EQ bars, purple→pink gradient (`#7c3aed → #f472b6`), dark background `#16052E`. Generated with PowerShell + `System.Drawing` — see the generation script in the session history if you need to regenerate. `app-icon-backup.ico` is the original.
