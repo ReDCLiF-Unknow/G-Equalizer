@@ -12,6 +12,20 @@ public static class PresetShareCode
         return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
+    // The ':' is not valid base64, so a microphone code pasted on the headphone side (or into
+    // an older version) is rejected rather than quietly accepted.
+    private const string MicPrefix = "mic:";
+
+    public static string EncodeMic(float[] bands) => MicPrefix + Encode(bands);
+
+    public static float[]? DecodeMic(string code)
+    {
+        code = code.Trim();
+        return code.StartsWith(MicPrefix, StringComparison.OrdinalIgnoreCase)
+            ? Decode(code[MicPrefix.Length..])
+            : null;
+    }
+
     public static float[]? Decode(string code)
     {
         try

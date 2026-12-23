@@ -1,0 +1,90 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GamingEqualizer.MicPanel">
+    <Border Background="{DynamicResource AppSurfaceBrush}">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+
+            <!-- Header -->
+            <Border Grid.Row="0" Padding="16,10"
+                    Background="{DynamicResource TitlebarBrush}"
+                    BorderBrush="{DynamicResource SectionBorderBrush}"
+                    BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="DeviceText" Text="Microphone"
+                                   ToolTip.Tip="Your default microphone in Windows. The EQ applies to every microphone ticked in EqualizerAPO's Configurator."
+                                   FontSize="13" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock x:Name="StateText" FontSize="11" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource AccentTextBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="TestButton" Content="● Test mic" Width="150"
+                                Margin="0,0,6,0"
+                                ToolTip.Tip="Records 5 seconds, then plays it back so you hear what others hear. Nothing is saved."
+                                Click="Test_Click"/>
+                        <Button x:Name="EnableButton" Width="100" Click="Enable_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Problem or hint -->
+            <Border x:Name="Notice" Grid.Row="1" Padding="16,8" IsVisible="False"
+                    Background="{DynamicResource ErrorBrush}">
+                <TextBlock x:Name="NoticeText" Foreground="White" FontSize="12" TextWrapping="Wrap"/>
+            </Border>
+
+            <!-- Sliders -->
+            <Border Grid.Row="2" Padding="16,6" Background="{DynamicResource GrilleBgBrush}">
+                <UniformGrid x:Name="BandGrid" Rows="1" Columns="10"/>
+            </Border>
+
+            <!-- Level, and moving presets in and out -->
+            <Border Grid.Row="3" Padding="16,6"
+                    Background="{DynamicResource TitlebarBrush}"
+                    BorderBrush="{DynamicResource SectionBorderBrush}"
+                    BorderThickness="0,1,0,0">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                    <TextBlock Text="LEVEL" FontSize="11" FontWeight="Bold"
+                               VerticalAlignment="Center" Margin="0,0,12,0"
+                               Foreground="{DynamicResource MutedTextBrush}"/>
+                    <Slider x:Name="LevelSlider" Grid.Column="1" MaxWidth="220"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            ValueChanged="Level_ValueChanged"/>
+                    <TextBlock x:Name="LevelText" Grid.Column="2" Width="50"
+                               VerticalAlignment="Center" Margin="8,0,8,0" FontSize="12"
+                               Foreground="{DynamicResource TextBrush}"/>
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="⬆ Export"     FontSize="11" Margin="0,0,6,0" Click="Export_Click"/>
+                        <Button Content="⬇ Import"     FontSize="11" Margin="0,0,6,0" Click="Import_Click"/>
+                        <Button Content="⧉ Copy code"  FontSize="11" Margin="0,0,6,0" Click="CopyCode_Click"/>
+                        <Button Content="⧉ Paste code" FontSize="11" Click="PasteCode_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Presets -->
+            <Border Grid.Row="4" Padding="16,10" MinHeight="54"
+                    Background="{DynamicResource TitlebarBrush}"
+                    BorderBrush="{DynamicResource SectionBorderBrush}"
+                    BorderThickness="0,1,0,0">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Text="MIC PRESET" FontSize="11" FontWeight="Bold"
+                               VerticalAlignment="Center" Margin="0,0,12,0"
+                               Foreground="{DynamicResource MutedTextBrush}"/>
+                    <ScrollViewer Grid.Column="1" MaxHeight="62" VerticalAlignment="Center"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <WrapPanel x:Name="Chips" LineSpacing="6"/>
+                    </ScrollViewer>
+                    <Button Grid.Column="2" Content="＋ Save"
+                            Theme="{StaticResource PrimaryButtonTheme}"
+                            Height="26" Padding="10,0" FontSize="11"
+                            VerticalAlignment="Center" Click="Save_Click"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

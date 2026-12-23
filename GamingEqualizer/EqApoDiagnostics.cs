@@ -28,7 +28,12 @@ public static class EqApoDiagnostics
     private const string ModernFxSet = "{d3993a3f-99c2-4402-b5ec-a92a0367664b}";
     private const string LegacyFxSet = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
 
-    public static EqApoStatus GetStatus()
+    public static EqApoStatus GetStatus() => GetStatus(DefaultRenderEndpointGuid, "Render");
+
+    /// <summary>The same check for the default microphone.</summary>
+    public static EqApoStatus GetMicStatus() => GetStatus(DefaultCaptureEndpointGuid, "Capture");
+
+    private static EqApoStatus GetStatus(Func<string?> defaultEndpoint, string registryBranch)
     {
         // A diagnostic must never take the app down or block EQ use — on any doubt,
         // report Ok and stay quiet rather than nagging about a healthy setup.
@@ -37,7 +42,7 @@ public static class EqApoDiagnostics
             if (!EQConfigWriter.IsEqualizerApoInstalled()) return EqApoStatus.NotInstalled;
             if (!OperatingSystem.IsWindows())              return EqApoStatus.Ok;
 
-            string? endpoint = DefaultRenderEndpointGuid();
+            string? endpoint = defaultEndpoint();
             if (endpoint is null) return EqApoStatus.Ok;
 
             // Either slot counts as attached. EqualizerAPO's default install mode uses the
@@ -45,19 +50,35 @@ public static class EqApoDiagnostics
             // reportable on its own. Confirming it is *actually* live would mean inspecting
             // audiodg.exe's loaded modules, and that is a protected process — its module
             // list is not enumerable, so absence of the DLL there proves nothing.
-            var (modern, legacy) = FindEqApoSlots(endpoint);
+            var (modern, legacy) = FindEqApoSlots(endpoint, registryBranch);
             return modern || legacy ? EqApoStatus.Ok : EqApoStatus.NotAttached;
         }
         catch { return EqApoStatus.Ok; }
     }
 
     /// <summary>Endpoint GUID of the default playback device, or null if it can't be read.</summary>
-    internal static string? DefaultRenderEndpointGuid()
+    internal static string? DefaultRenderEndpointGuid() => DefaultEndpointGuid(DataFlow.Render);
+
+    /// <summary>Endpoint GUID of the default microphone, or null if there is none.</summary>
+    internal static string? DefaultCaptureEndpointGuid() => DefaultEndpointGuid(DataFlow.Capture);
+
+    internal static string? DefaultMicrophoneName()
     {
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            using var device     = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+            using var device     = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+            return device.FriendlyName;
+        }
+        catch { return null; }
+    }
+
+    private static string? DefaultEndpointGuid(DataFlow flow)
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var device     = enumerator.GetDefaultAudioEndpoint(flow, Role.Console);
 
             // ID looks like "{0.0.0.00000000}.{042e9d92-0811-4da5-9835-447603e156a0}"
             int brace = device.ID.LastIndexOf('{');
@@ -66,12 +87,12 @@ public static class EqApoDiagnostics
         catch { return null; }
     }
 
-    private static (bool modern, bool legacy) FindEqApoSlots(string endpointGuid)
+    private static (bool modern, bool legacy) FindEqApoSlots(string endpointGuid, string branch)
     {
         bool modern = false, legacy = false;
 
         using var fx = Registry.LocalMachine.OpenSubKey(
-            $@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\{endpointGuid}\FxProperties");
+            $@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\{branch}\{endpointGuid}\FxProperties");
         if (fx is null) return (false, false);
 
         foreach (string name in fx.GetValueNames())

@@ -38,11 +38,60 @@ public class EQConfigWriter
         Write(lines);
     }
 
-    public void Bypass()
+    public void Bypass() => Write(BypassLines);
+
+    /// <summary>
+    /// Sets the microphone EQ, leaving the playback part of the config as it is. Null bands
+    /// switch it off.
+    /// </summary>
+    public void ApplyMic(float[]? bands, float levelDb)
     {
-        var lines = new[] { "Preamp: 0 dB" };
-        Write(lines);
+        _micLines = bands == null ? Array.Empty<string>() : BuildMicConfig(bands, levelDb);
+        Write(_playbackLines);
     }
+
+    /// <summary>Remembers the microphone EQ without writing, for use before the first write.</summary>
+    public void PrepareMic(float[]? bands, float levelDb) =>
+        _micLines = bands == null ? Array.Empty<string>() : BuildMicConfig(bands, levelDb);
+
+    /// <summary>Switches everything off, microphone included. For quitting.</summary>
+    public void BypassAll()
+    {
+        _micLines = Array.Empty<string>();
+        Write(BypassLines);
+    }
+
+    private static readonly string[] BypassLines = { "Preamp: 0 dB" };
+
+    // config.txt holds both halves, so each write needs the other half as well.
+    private string[] _playbackLines = BypassLines;
+    private string[] _micLines      = Array.Empty<string>();
+
+    /// <summary>
+    /// "Stage: capture" is EqualizerAPO's own switch for "microphones only": what follows is
+    /// skipped on every playback device, whatever it is called. It lasts to the end of the
+    /// file, so this block has to be last. It applies to each microphone ticked in the
+    /// Configurator, and needs no device list.
+    ///
+    /// Unlike playback there is no fixed 6 dB reduction, which would just make the user quiet.
+    /// Only the curve's own peak is taken off.
+    /// </summary>
+    private static string[] BuildMicConfig(float[] bands, float levelDb)
+    {
+        double level  = Math.Clamp(levelDb, MicMinLevelDb, MicMaxLevelDb);
+        double preamp = level - Math.Ceiling(Math.Max(0, EqHeadroom.PeakDb(bands)) * 10 - 1e-6) / 10;
+
+        var lines = new List<string> { "Stage: capture", Inv($"Preamp: {preamp:+0.#;-0.#;0} dB") };
+        for (int i = 0; i < bands.Length && i < BandFrequencies.Length; i++)
+        {
+            float gain = Math.Clamp(bands[i], -12f, 12f);
+            lines.Add(Inv($"Filter {i + 1}: ON PK Fc {BandFrequencies[i]} Hz Gain {gain:F1} dB Q 1.41"));
+        }
+        return lines.ToArray();
+    }
+
+    public const float MicMinLevelDb = -12f;
+    public const float MicMaxLevelDb = 20f;
 
     private string[] BuildPerEarConfig(float[] left, float[] right, float boostDb = 0f)
     {
@@ -175,11 +224,17 @@ public class EQConfigWriter
             using var enumerator = new MMDeviceEnumerator();
             var patterns = new List<string>();
 
+            // A headset can give its speakers and its microphone the same name, and then the
+            // playback EQ lands on the voice.
+            var microphones = new List<string>();
+            foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+                using (device) microphones.Add(DevicePattern(device));
+
             foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
                 using (device)
                 {
-                    string pattern = DevicePattern(device);
+                    string pattern = Disambiguate(DevicePattern(device), device.ID, microphones);
                     if (pattern.Length > 0 && !patterns.Contains(pattern)) patterns.Add(pattern);
                 }
             }
@@ -195,6 +250,21 @@ public class EQConfigWriter
             Logger.Log($"Could not enumerate render devices for Device: scoping: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Adds the endpoint's GUID to a playback pattern that would also match a microphone.
+    /// EqualizerAPO matches case-insensitively on substrings of each word, and compares words
+    /// containing '{' with the GUID as well (DeviceFilterFactory::matchDevice).
+    /// </summary>
+    internal static string Disambiguate(string pattern, string deviceId, IEnumerable<string> microphones)
+    {
+        string[] words = pattern.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool alsoMatchesMic = words.Length > 0 && microphones.Any(m =>
+            words.All(w => m.Contains(w, StringComparison.OrdinalIgnoreCase)));
+
+        int brace = deviceId.LastIndexOf('{');
+        return alsoMatchesMic && brace >= 0 ? $"{pattern} {deviceId[brace..]}" : pattern;
     }
 
     /// <summary>
@@ -231,8 +301,11 @@ public class EQConfigWriter
     /// and none of the callers' error handling ever ran. If config.txt cannot be written the
     /// EQ has not changed, and the caller needs to know.
     /// </summary>
-    private void Write(string[] lines)
+    private void Write(string[] playbackLines)
     {
+        _playbackLines = playbackLines;
+        string[] lines = playbackLines.Concat(_micLines).ToArray();
+
         if (TryWrite(lines, out _))
             return;
 

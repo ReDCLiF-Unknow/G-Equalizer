@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:GamingEqualizer"
         x:Class="GamingEqualizer.MainWindow"
         Title="G-EQ"
         Width="820" Height="610"
@@ -66,6 +67,17 @@
                                        Foreground="#a78bfa"/>
                         </StackPanel>
                     </Border>
+
+                    <!-- What the window is editing. Hidden where only headphones are supported. -->
+                    <StackPanel x:Name="SourceTabs" Grid.Column="2" Orientation="Horizontal"
+                                VerticalAlignment="Center" Margin="8,0,0,0">
+                        <ToggleButton x:Name="HeadphonesTab" Content="Headphones" FontSize="11"
+                                      Padding="9,4" Theme="{StaticResource ChipTheme}"
+                                      Click="HeadphonesTab_Click"/>
+                        <ToggleButton x:Name="MicTab" Content="Mic" FontSize="11"
+                                      Padding="9,4" Theme="{StaticResource ChipTheme}"
+                                      Click="MicTab_Click"/>
+                    </StackPanel>
 
                     <!-- Action buttons -->
                     <StackPanel Grid.Column="3" Orientation="Horizontal"
@@ -222,6 +234,9 @@
                     </StackPanel>
                 </Grid>
             </Border>
+
+            <!-- ── Microphone ────────────────────────────────────────────── -->
+            <local:MicPanel x:Name="MicPanel" Grid.Row="2" Grid.RowSpan="3" IsVisible="False"/>
 
             <!-- ── Inline Settings Panel ─────────────────────────────────── -->
             <Border x:Name="SettingsPanel"
@@ -381,7 +396,7 @@
                                    Foreground="{DynamicResource TextDimBrush}"/>
 
                         <!-- Presets import/export -->
-                        <TextBlock Text="PRESETS"
+                        <TextBlock Text="HEADPHONE PRESETS"
                                    FontSize="10" FontWeight="Bold"
                                    Foreground="{DynamicResource MutedTextBrush}"
                                    Margin="0,0,0,10"/>

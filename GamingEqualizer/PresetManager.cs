@@ -14,9 +14,12 @@ namespace GamingEqualizer;
 public class PresetManager
 {
     // Files the installer ships. Anything else found in the install folder is the user's.
-    private static readonly HashSet<string> BuiltInNames =
-        new(StringComparer.OrdinalIgnoreCase)
-            { "Flat", "FPS", "RPG", "Cinematic", "Music", "PUBG", "Bass Boost" };
+    private readonly HashSet<string> _builtInNames;
+
+    private static readonly string[] HeadphonePresets =
+        { "Flat", "FPS", "RPG", "Cinematic", "Music", "PUBG", "Bass Boost" };
+    private static readonly string[] MicPresets =
+        { "Flat", "Clear Voice", "Less Rumble", "Warm", "Broadcast" };
 
     private readonly string _builtInDir;
     private readonly string _userDir;
@@ -27,16 +30,23 @@ public class PresetManager
 
     public List<Preset> Presets { get; } = new();
 
-    public PresetManager() : this(
-        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Presets"),
+    public PresetManager() : this("Presets", HeadphonePresets) { }
+
+    /// <summary>The microphone's presets: separate folders, so neither side lists the other's.</summary>
+    public static PresetManager ForMicrophone() => new("MicPresets", MicPresets);
+
+    private PresetManager(string folder, IEnumerable<string> builtInNames) : this(
+        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, folder),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "GamingEqualizer", "Presets"))
+            "GamingEqualizer", folder),
+        builtInNames)
     { }
 
-    internal PresetManager(string builtInDir, string userDir)
+    internal PresetManager(string builtInDir, string userDir, IEnumerable<string> builtInNames)
     {
-        _builtInDir = builtInDir;
-        _userDir    = userDir;
+        _builtInDir   = builtInDir;
+        _userDir      = userDir;
+        _builtInNames = new HashSet<string>(builtInNames, StringComparer.OrdinalIgnoreCase);
     }
 
     public void Load()
@@ -99,8 +109,8 @@ public class PresetManager
         Load();
     }
 
-    private static bool IsBuiltInFile(string file) =>
-        BuiltInNames.Contains(Path.GetFileNameWithoutExtension(file));
+    private bool IsBuiltInFile(string file) =>
+        _builtInNames.Contains(Path.GetFileNameWithoutExtension(file));
 
     /// <summary>Moves custom presets saved by 3.0.4 and earlier out of the install folder.</summary>
     private void MigrateUserPresets()
