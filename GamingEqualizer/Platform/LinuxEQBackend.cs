@@ -47,7 +47,7 @@ public class LinuxEQBackend : IEQBackend
             ".config", "easyeffects", "output");
         Directory.CreateDirectory(dir);
 
-        double outputGain = -6.0 + boostDb;
+        double outputGain = EqHeadroom.PreampDb(bands) + boostDb;
         var sb = new StringBuilder();
         sb.AppendLine("{");
         sb.AppendLine("  \"output\": {");

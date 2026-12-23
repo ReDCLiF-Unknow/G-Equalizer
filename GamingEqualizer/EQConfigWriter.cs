@@ -46,7 +46,7 @@ public class EQConfigWriter
 
     private string[] BuildPerEarConfig(float[] left, float[] right, float boostDb = 0f)
     {
-        float preamp = -6f + Math.Clamp(boostDb, 0f, 20f);
+        float preamp = EqHeadroom.PreampDb(left, right) + Math.Clamp(boostDb, 0f, 20f);
         var lines = new List<string>();
 
         AddRenderDeviceScope(lines);
@@ -73,7 +73,7 @@ public class EQConfigWriter
 
     private string[] BuildConfig(float[] bands, float boostDb = 0f)
     {
-        float preamp = -6f + Math.Clamp(boostDb, 0f, 20f);
+        float preamp = EqHeadroom.PreampDb(bands) + Math.Clamp(boostDb, 0f, 20f);
         var lines = new List<string>();
 
         AddRenderDeviceScope(lines);

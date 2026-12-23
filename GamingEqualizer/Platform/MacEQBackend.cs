@@ -20,7 +20,7 @@ public class MacEQBackend : IEQBackend
         {
             Post(port, "/enabled", """{"enabled":true}""");
 
-            double preamp = -6.0 + boostDb;
+            double preamp = EqHeadroom.PreampDb(bands) + boostDb;
             var bandsJson = string.Join(",", bands.Select((g, i) =>
                 $"{{\"id\":{i},\"frequency\":{BandFreqs[i]},\"gain\":{g:F4}}}"));
             Post(port, "/eq/bands", $"{{\"preamp\":{preamp:F2},\"bands\":[{bandsJson}]}}");
