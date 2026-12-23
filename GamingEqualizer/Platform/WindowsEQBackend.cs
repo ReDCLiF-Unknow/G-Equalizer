@@ -22,4 +22,18 @@ public class WindowsEQBackend : IEQBackend
     {
         if (IsAvailable) _writer.Bypass();
     }
+
+    public bool SupportsMic => true;
+
+    public void ApplyMic(float[]? bands, float levelDb)
+    {
+        if (IsAvailable) _writer.ApplyMic(bands, levelDb);
+    }
+
+    public void PrepareMic(float[]? bands, float levelDb) => _writer.PrepareMic(bands, levelDb);
+
+    public void BypassAll()
+    {
+        if (IsAvailable) _writer.BypassAll();
+    }
 }

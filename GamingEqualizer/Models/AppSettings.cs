@@ -30,6 +30,12 @@ public class AppSettings
     public bool VizLiveMode { get; set; } = false;
     public bool VizBeatMode { get; set; } = false;
     public bool AutoPresetEnabled { get; set; } = false;
+
+    // Microphone EQ. Off until the user asks for it: it changes how others hear them.
+    public bool    MicEnabled      { get; set; } = false;
+    public float[] MicBandGains    { get; set; } = new float[10];
+    public string  MicActivePreset { get; set; } = "Flat";
+    public float   MicLevelDb      { get; set; } = 0f;
     public double WindowWidth { get; set; } = 820;
     public double WindowHeight { get; set; } = 610;
 

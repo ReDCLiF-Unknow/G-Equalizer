@@ -11,8 +11,6 @@ namespace GamingEqualizer;
 
 public partial class MainWindow : Window
 {
-    private static readonly string[] BandLabels = { "32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k" };
-
     private static readonly string[] BandTooltips =
     {
         "32 Hz — Sub-bass: deep rumble, explosions, engine vibration",
@@ -29,14 +27,7 @@ public partial class MainWindow : Window
 
     // Per-band slider + visual elements
     private readonly Slider[]    _sliders      = new Slider[10];
-    private readonly TextBlock[] _gainLabels   = new TextBlock[10];
-    private readonly Rectangle[] _sliderFills  = new Rectangle[10];
-    private readonly Ellipse[]   _sliderThumbs = new Ellipse[10];
-    private readonly SolidColorBrush?[] _sliderBrushes = new SolidColorBrush?[10];   // one per band, shared by its label, fill and thumb
-
-    private const double SliderH  = 180;
-    private const double CenterY  = SliderH / 2.0;
-    private const double MaxFillH = CenterY - 6;
+    private readonly EqBandControl[] _bands    = new EqBandControl[10];
 
     // Preset chips — store (Name, ToggleButton, Container) so deletion removes the right element
     private readonly List<(string Name, ToggleButton Chip, Control Container)> _chips = new();
@@ -190,8 +181,6 @@ public partial class MainWindow : Window
 
     private ControlTheme PrimaryButtonTheme => (ControlTheme)this.FindResource("PrimaryButtonTheme")!;
     private ControlTheme DangerButtonTheme  => (ControlTheme)this.FindResource("DangerButtonTheme")!;
-    private ControlTheme ChipTheme          => (ControlTheme)this.FindResource("ChipTheme")!;
-    private ControlTheme IconButtonTheme    => (ControlTheme)this.FindResource("IconButtonTheme")!;
 
     private IBrush TextBrush    => (IBrush)this.FindResource("TextBrush")!;
     private IBrush TextDimBrush => (IBrush)this.FindResource("TextDimBrush")!;
@@ -220,7 +209,9 @@ public partial class MainWindow : Window
 
         BuildSliders();
         BuildPresetChips();
+        SetUpMicPanel();
         RestoreState();
+        if (_settings.MicEnabled && !_settings.EqEnabled) MicPanel.Apply();   // else RestoreState wrote it
         BuildVisualizer();
         RestoreAudioVizMode();
         StartPulse();
@@ -379,126 +370,15 @@ public partial class MainWindow : Window
         SliderGrid.Children.Clear();
         for (int i = 0; i < 10; i++)
         {
-            int    idx   = i;
-            double t     = i / 9.0;
-            var    color = BandColor(t);
-            var    brush = new SolidColorBrush(color);
-            _sliderBrushes[idx] = brush;
-
-            var gainLabel = new TextBlock
-            {
-                Text                = "0",
-                Foreground          = brush,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                FontSize            = 11,
-                FontWeight          = FontWeight.SemiBold,
-                Margin              = new Thickness(0, 0, 0, 4)
-            };
-            _gainLabels[idx] = gainLabel;
-
-            var canvas = new Canvas { Width = 32, Height = SliderH };
-
-            var track = new Rectangle
-            {
-                Width   = 4,
-                Height  = SliderH,
-                Fill    = new SolidColorBrush(Color.FromRgb(20, 20, 40)),
-                RadiusX = 2, RadiusY = 2
-            };
-            Canvas.SetLeft(track, 14);
-            Canvas.SetTop(track, 0);
-            canvas.Children.Add(track);
-
-            var tick = new Rectangle
-            {
-                Width  = 12,
-                Height = 1,
-                Fill   = new SolidColorBrush(Color.FromRgb(42, 42, 74))
-            };
-            Canvas.SetLeft(tick, 10);
-            Canvas.SetTop(tick, CenterY);
-            canvas.Children.Add(tick);
-
-            var fill = new Rectangle
-            {
-                Width   = 4,
-                Height  = 0,
-                Fill    = brush,
-                RadiusX = 2, RadiusY = 2,
-                Opacity = 0.9
-            };
-            Canvas.SetLeft(fill, 14);
-            Canvas.SetTop(fill, CenterY);
-            canvas.Children.Add(fill);
-            _sliderFills[idx] = fill;
-
-            var thumb = new Ellipse
-            {
-                Width           = 13,
-                Height          = 13,
-                Fill            = new SolidColorBrush(Color.FromRgb(11, 11, 22)),
-                Stroke          = brush,
-                StrokeThickness = 2
-            };
-            Canvas.SetLeft(thumb, 9.5);
-            Canvas.SetTop(thumb, CenterY - 6.5);
-            canvas.Children.Add(thumb);
-            _sliderThumbs[idx] = thumb;
-
-            // Transparent overlay slider — Opacity=0 keeps it invisible but still captures input
-            var slider = new Slider
-            {
-                Orientation   = Orientation.Vertical,
-                Minimum       = -12,
-                Maximum       = 12,
-                TickFrequency = 1,
-                Width         = 32,
-                Height        = SliderH,
-                Opacity       = 0
-            };
-            slider.ValueChanged += (_, _) => OnSliderChanged(idx);
-            slider.DoubleTapped += (_, _) => { slider.Value = 0; };
-            _sliders[idx] = slider;
-
-            var overlay = new Grid { Width = 32, Height = SliderH };
-            overlay.Children.Add(canvas);
-            overlay.Children.Add(slider);
-
-            var freqLabel = new TextBlock
-            {
-                Text                = BandLabels[i] + "Hz",
-                Foreground          = new SolidColorBrush(Color.FromRgb(42, 42, 74)),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                FontSize            = 10,
-                Margin              = new Thickness(0, 4, 0, 0)
-            };
-
-            var col = new StackPanel
-            {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment   = VerticalAlignment.Center
-            };
-            ToolTip.SetTip(col, BandTooltips[i]);
-            col.Children.Add(gainLabel);
-            col.Children.Add(overlay);
-            col.Children.Add(freqLabel);
-
-            SliderGrid.Children.Add(col);
+            int idx = i;
+            var band = new EqBandControl(i, BandTooltips[i], _ => OnSliderChanged(idx));
+            _bands[i]   = band;
+            _sliders[i] = band.Slider;
+            SliderGrid.Children.Add(band);
         }
     }
 
-    private void UpdateSliderVisual(int idx)
-    {
-        float gain   = _settings.BandGains[idx];
-        double fillH = Math.Abs(gain) / 12.0 * MaxFillH;
-        fillH = Math.Max(2, fillH);
-
-        _sliderFills[idx].Height = fillH;
-        Canvas.SetTop(_sliderFills[idx], gain >= 0 ? CenterY - fillH : CenterY);
-
-        double thumbTop = CenterY - (gain / 12.0 * MaxFillH) - 6.5;
-        Canvas.SetTop(_sliderThumbs[idx], thumbTop);
-    }
+    private void UpdateSliderVisual(int idx) => _bands[idx].ShowGain(_settings.BandGains[idx]);
 
     // ── Preset chips ─────────────────────────────────────────────────────────
 
@@ -529,47 +409,14 @@ public partial class MainWindow : Window
 
     private void AddChip(string name, Action? onClick)
     {
-        var chip = new ToggleButton
-        {
-            Content = name,
-            Theme   = ChipTheme
-        };
-
-        if (onClick != null)
-        {
-            chip.Click += (_, _) =>
+        ToggleButton chip = null!;
+        (chip, var container) = PresetChip.Create(this, name,
+            onClick: () =>
             {
-                if (_suppressPresetChange) return;
-                onClick();
-            };
-        }
-        else
-        {
-            chip.Click += (_, _) => { chip.IsChecked = true; };
-        }
-
-        Control container = chip;
-        if (_presetManager.IsUserPreset(name) && onClick != null)
-        {
-            var deleteBtn = new Button
-            {
-                Content         = "✕",
-                FontSize        = 9,
-                Width           = 16,
-                Height          = 16,
-                Padding         = new Thickness(0),
-                Margin          = new Thickness(-6, 0, 4, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Theme           = IconButtonTheme
-            };
-            ToolTip.SetTip(deleteBtn, $"Delete preset '{name}'");
-            deleteBtn.Click += (_, _) => DeletePreset(name);
-
-            var panel = new StackPanel { Orientation = Orientation.Horizontal };
-            panel.Children.Add(chip);
-            panel.Children.Add(deleteBtn);
-            container = panel;
-        }
+                if (onClick == null) chip.IsChecked = true;   // "Custom" is a state, not a choice
+                else if (!_suppressPresetChange) onClick();
+            },
+            onDelete: onClick != null && _presetManager.IsUserPreset(name) ? () => DeletePreset(name) : null);
 
         _chips.Add((name, chip, container));
         ChipPanel.Children.Add(container);
@@ -614,7 +461,6 @@ public partial class MainWindow : Window
                 _settings.BandGains[i] = _transitionTarget[i];
             }
 
-            _gainLabels[i].Text = FormatGain(_settings.BandGains[i]);
             UpdateSliderVisual(i);
         }
 
@@ -665,7 +511,7 @@ public partial class MainWindow : Window
         for (int i = 0; i < 10; i++)
         {
             _sliders[i].Value   = _settings.BandGains[i];
-            _gainLabels[i].Text = FormatGain(_settings.BandGains[i]);
+            UpdateSliderVisual(i);
         }
         SetVizTargets();
         Array.Copy(_vizTarget, _vizCurrent, VizBars);
@@ -674,11 +520,6 @@ public partial class MainWindow : Window
         SetEqState(_settings.EqEnabled, writeConfig: false);
         SetActiveChip(_settings.ActivePreset);
         RefreshBoostButton();
-
-        Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            for (int i = 0; i < 10; i++) UpdateSliderVisual(i);
-        }, DispatcherPriority.Loaded);
 
         if (_settings.EqEnabled)
             ApplyCurrentGains();
@@ -690,7 +531,6 @@ public partial class MainWindow : Window
         _transitionTimer?.Stop();
 
         float val = (float)_sliders[idx].Value;
-        _gainLabels[idx].Text    = FormatGain(val);
         _settings.BandGains[idx] = val;
 
         UpdateSliderVisual(idx);
@@ -814,13 +654,54 @@ public partial class MainWindow : Window
         SettingsNavButton.Content = _settingsPanelOpen ? "← Back" : "⚙ Settings";
 
         if (_settingsPanelOpen)
+        {
+            MicPanel.OnHidden();   // stop a test: calibration can be started from here
             PopulateSettingsPanel();
+        }
         else
         {
             RefreshBoostButton();
             RefreshAutoPresetTimer();
             if (_settings.EqEnabled) ApplyCurrentGains();
         }
+    }
+
+    // ── Headphones / microphone ──────────────────────────────────────────────
+
+    private bool _micPanelReady;
+
+    private void SetUpMicPanel()
+    {
+        if (!_backend.SupportsMic) { SourceTabs.IsVisible = false; return; }
+
+        // The next write replaces the whole config, so it has to know about the microphone.
+        _backend.PrepareMic(_settings.MicEnabled ? _settings.MicBandGains : null, _settings.MicLevelDb);
+
+        if (_micPanelReady) return;   // OnOpened runs again on every return from the tray
+        _micPanelReady = true;
+        MicPanel.Attach(_settings, _backend, SuspendPlaybackEq,
+            error => { if (error != null) ShowErrorBanner(error); else HideErrorBanner(); });
+        ShowSource(microphone: false);
+    }
+
+    private void HeadphonesTab_Click(object? sender, RoutedEventArgs e) => ShowSource(microphone: false);
+    private void MicTab_Click(object? sender, RoutedEventArgs e)        => ShowSource(microphone: true);
+
+    private void ShowSource(bool microphone)
+    {
+        if (_settingsPanelOpen) SettingsButton_Click(null, new RoutedEventArgs());
+
+        HeadphonesTab.IsChecked = !microphone;
+        MicTab.IsChecked        = microphone;
+        MicPanel.IsVisible      = microphone;
+
+        // These three act on the headphone EQ; the microphone panel has its own.
+        StatusPill.IsVisible   = !microphone;
+        BoostButton.IsVisible  = !microphone;
+        ToggleButton.IsVisible = !microphone;
+
+        if (microphone) MicPanel.OnShown();
+        else            MicPanel.OnHidden();
     }
 
     // ── Settings panel ───────────────────────────────────────────────────────
@@ -963,17 +844,17 @@ public partial class MainWindow : Window
         try
         {
             var path   = results[0].Path.LocalPath;
-            var json   = File.ReadAllText(path);
-            var preset = JsonConvert.DeserializeObject<Preset>(json);
-            if (preset?.Bands == null || preset.Bands.Length != 10)
+            var preset = Preset.FromFile(path);
+            if (preset == null)
             {
                 await MsgBox.Info("Invalid preset file — must have 10 band values.", "Import failed", this);
                 return;
             }
-            if (string.IsNullOrWhiteSpace(preset.Name))
-                preset.Name = Path.GetFileNameWithoutExtension(path);
-            foreach (char c in Path.GetInvalidFileNameChars())
-                preset.Name = preset.Name.Replace(c, '_');
+            if (preset.Kind == Preset.MicKind)
+            {
+                await MsgBox.Info("This is a microphone preset. Import it on the Mic tab instead.", "Import failed", this);
+                return;
+            }
             if (_presetManager.Presets.Any(p => p.Name.Equals(preset.Name, StringComparison.OrdinalIgnoreCase)))
             {
                 bool overwrite = await MsgBox.Confirm($"A preset named '{preset.Name}' already exists. Overwrite?", "Conflict", this);
@@ -1006,7 +887,9 @@ public partial class MainWindow : Window
         float[]? bands = PresetShareCode.Decode(text);
         if (bands == null)
         {
-            await MsgBox.Info("Clipboard does not contain a valid share code.", "Paste Share Code", this);
+            await MsgBox.Info(PresetShareCode.DecodeMic(text) != null
+                ? "This share code is for a microphone. Paste it on the Mic tab instead."
+                : "Clipboard does not contain a valid share code.", "Paste Share Code", this);
             return;
         }
         var existingNames = _presetManager.Presets.Select(p => p.Name);
@@ -1141,16 +1024,22 @@ public partial class MainWindow : Window
     private void CalibrationButton_Click(object? sender, RoutedEventArgs e)
         => OpenCalibrationWizard();
 
-    private bool _calibrating;
+    /// <summary>True while something has to be heard without the headphone EQ: the calibration
+    /// tones, or a microphone test. Also stops hotkeys and auto-switching from putting it back.</summary>
+    private bool _playbackEqSuspended;
+
+    private void SuspendPlaybackEq(bool suspend)
+    {
+        _playbackEqSuspended = suspend;
+        if (!_settings.EqEnabled || _quitInProgress) return;
+        if (suspend) SafeBypass();
+        else         ApplyCurrentGains();
+    }
 
     public async void OpenCalibrationWizard()
     {
-        if (_calibrating) return;
-
-        // Measure hearing, not the current preset. _calibrating also stops hotkeys and
-        // auto-switching from putting the EQ back mid-test.
-        _calibrating = true;
-        if (_settings.EqEnabled) SafeBypass();
+        if (_playbackEqSuspended) return;
+        SuspendPlaybackEq(true);   // measure hearing, not the current preset
 
         CalibrationWizard wizard;
         bool accepted;
@@ -1161,8 +1050,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _calibrating = false;
-            if (_settings.EqEnabled) ApplyCurrentGains();
+            SuspendPlaybackEq(false);
         }
 
         if (accepted && wizard.ResultGains != null)
@@ -1196,7 +1084,6 @@ public partial class MainWindow : Window
         for (int i = 0; i < 10 && i < gains.Length; i++)
         {
             _sliders[i].Value       = gains[i];
-            _gainLabels[i].Text     = FormatGain(gains[i]);
             _settings.BandGains[i] = gains[i];
             UpdateSliderVisual(i);
         }
@@ -1213,7 +1100,7 @@ public partial class MainWindow : Window
 
     private void ApplyCurrentGains()
     {
-        if (_calibrating) return;   // the wizard's tones must reach the ear unaltered
+        if (_playbackEqSuspended) return;
 
         try
         {
@@ -1259,7 +1146,7 @@ public partial class MainWindow : Window
 
         try
         {
-            _backend.Bypass();
+            _backend.BypassAll();
         }
         catch (Exception ex)
         {
@@ -1383,18 +1270,18 @@ public partial class MainWindow : Window
         _eqHealthTimer.Start();
     }
 
-    private string? _lastPlaybackDevice;
+    private string? _lastDevices;
 
     /// <summary>
     /// config.txt lists the devices it applies to, so headphones connected after it was written
     /// get no EQ until something writes it again.
     /// </summary>
-    private async void ReapplyIfPlaybackDeviceChanged(string? device)
+    private async void ReapplyIfDevicesChanged(string devices)
     {
-        if (device == null || device == _lastPlaybackDevice) return;
+        if (devices == _lastDevices) return;
 
-        bool first = _lastPlaybackDevice == null;
-        _lastPlaybackDevice = device;
+        bool first = _lastDevices == null;
+        _lastDevices = devices;
         if (first) return;   // startup has just written the config
 
         await Task.Run(EQConfigWriter.RefreshDeviceScope);
@@ -1411,7 +1298,10 @@ public partial class MainWindow : Window
 
         if (!OperatingSystem.IsWindows()) return;
 
-        ReapplyIfPlaybackDeviceChanged(EqApoDiagnostics.DefaultRenderEndpointGuid());
+        // Microphones too: which ones exist decides how playback devices are told apart from them.
+        if (EqApoDiagnostics.DefaultRenderEndpointGuid() is { } playback)
+            ReapplyIfDevicesChanged(playback + EqApoDiagnostics.DefaultCaptureEndpointGuid());
+        if (MicPanel.IsVisible) MicPanel.CheckDevice();
 
         bool detached = EqApoDiagnostics.GetStatus() == EqApoStatus.NotAttached;
 
@@ -1439,10 +1329,11 @@ public partial class MainWindow : Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         e.Cancel = true;
+        MicPanel.OnHidden();   // do not keep recording behind a hidden window
         Hide();
     }
 
-    private static string FormatGain(float v)
+    internal static string FormatGain(float v)
         => v >= 0 ? $"+{v:F0}" : $"{v:F0}";
 
     // ── Status dot pulse ─────────────────────────────────────────────────────
@@ -1887,6 +1778,7 @@ public partial class MainWindow : Window
 
     private void MiniModeButton_Click(object? sender, RoutedEventArgs e)
     {
+        MicPanel.OnHidden();
         Hide();
         _miniWindow = new MiniWindow(
             _settings, _presetManager,
@@ -2112,8 +2004,8 @@ public partial class MainWindow : Window
 
         BannerHintBrush.Color = ThemeColors.Start;
 
-        for (int i = 0; i < _sliderBrushes.Length; i++)
-            if (_sliderBrushes[i] is { } brush) brush.Color = BandColor(i / 9.0);
+        for (int i = 0; i < _bands.Length; i++) _bands[i]?.SetColor(BandColor(i / 9.0));
+        MicPanel.RefreshAccent();
 
         ApplyVizColorMode();
         SetEqState(_settings.EqEnabled, writeConfig: false);
