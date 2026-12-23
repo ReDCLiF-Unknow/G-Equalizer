@@ -2,7 +2,14 @@
 
 ## ⏭️ Start here (2026-12-23)
 
-**3.0.5 is shipped**, and the website points at it. It carries the September fixes plus everything
+**3.1.0 is shipped**, and the website points at it. It is 3.0.5 plus the microphone EQ (item 10
+below, "unreleased" there is out of date).
+
+**Published before anyone reported trying it with a real microphone, EqualizerAPO running, or
+Discord.** Do that first; if something is wrong, fix it as 3.1.1. Known flaw: without
+EqualizerAPO, Enable on the Mic tab can still be clicked and shows the mic EQ as on.
+
+**3.0.5 went out the same day.** It carries the September fixes plus everything
 in items 7-9 below, so read "unreleased" there as "released in 3.0.5".
 
 **Published before the by-hand checks in item 9 were reported done.** Still worth doing: a real
