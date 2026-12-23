@@ -24,7 +24,7 @@ public static class PresetShareCode
             var bands = new float[10];
             for (int i = 0; i < 10; i++)
                 bands[i] = Math.Clamp(BitConverter.ToSingle(bytes, i * 4), -12f, 12f);
-            return bands;
+            return bands.Any(float.IsNaN) ? null : bands;   // Clamp lets NaN through
         }
         catch { return null; }
     }

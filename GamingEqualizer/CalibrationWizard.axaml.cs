@@ -9,6 +9,18 @@ public partial class CalibrationWizard : Window
     private static readonly int[] CalBandIndices = { 2, 3, 4, 5, 6, 7, 8 };
     private const int   FreqCount    = 7;
     private const float ReferenceDb  = -20f;
+    private const float StartDb      = -30f;
+
+    // Quietest level a healthy ear hears at each frequency (ISO 226, dB SPL). Everyone needs
+    // more level at 125 Hz than at 4 kHz; without subtracting this, normal hearing would look
+    // like a loss in the bass.
+    private static readonly float[] NormalThresholds = { 22.1f, 11.4f, 4.4f, 2.4f, -1.3f, -5.4f, 12.6f };
+
+    // What the Next button does. One handler that looks at this, rather than swapping handlers:
+    // the XAML-attached one was never removed, so Apply also ran the "record a threshold" step
+    // and overwrote the right ear's 125 Hz result.
+    private enum Mode { Test, Results, Retest }
+    private Mode _mode = Mode.Test;
 
     // Phase -1 = reference step, 0 = left ear, 1 = right ear
     private int _phase = -1;
@@ -27,14 +39,10 @@ public partial class CalibrationWizard : Window
     public float[]? ResultGainsRight { get; private set; }
     public float[]? ResultGains      { get; private set; }
 
-    // Track which click handler is attached to NextButton
-    private EventHandler<RoutedEventArgs>? _nextHandler;
-
     public CalibrationWizard(AppSettings settings)
     {
         InitializeComponent();
         ThresholdSlider.ValueChanged += ThresholdSlider_ValueChanged;
-        _nextHandler = NextButton_Click;
         UpdateStep();
     }
 
@@ -62,8 +70,8 @@ public partial class CalibrationWizard : Window
             : "A tone will play in your RIGHT ear only.\nDrag the slider until you can just barely hear it, then click Next.";
 
         FrequencyLabel.Text      = $"{CalFrequencies[localStep]} Hz";
-        ThresholdSlider.Value    = -30;
-        ThresholdValueLabel.Text = "-30 dB";
+        ThresholdSlider.Value    = StartDb;
+        ThresholdValueLabel.Text = $"{StartDb:F0} dB";
 
         bool isLastOverall = (_phase == 1 && localStep == FreqCount - 1);
         NextButton.Content = isLastOverall ? "Finish" : "Next →";
@@ -174,7 +182,7 @@ public partial class CalibrationWizard : Window
         {
             _signalGen = new SignalGenerator(44100, 1)
             {
-                Gain      = 0.1,
+                Gain      = Math.Pow(10, ThresholdSlider.Value / 20.0),   // match what the slider shows
                 Frequency = frequency,
                 Type      = SignalGeneratorType.Sin
             };
@@ -210,6 +218,9 @@ public partial class CalibrationWizard : Window
 
     private void NextButton_Click(object? sender, RoutedEventArgs e)
     {
+        if (_mode == Mode.Results) { Close(true); return; }
+        if (_mode == Mode.Retest)  { FinishRetest(); return; }
+
         if (_phase == -1)
         {
             _phase = 0;
@@ -233,10 +244,8 @@ public partial class CalibrationWizard : Window
     private void CancelButton_Click(object? sender, RoutedEventArgs e)
     {
         // During a re-test, Cancel returns to results screen
-        if (!ResultsPanel.IsVisible && ResultGains != null)
+        if (_mode == Mode.Retest)
         {
-            StopTone();
-            SwapNextHandler(RetestDone_Click, NextButton_Click);
             ShowResults();
             return;
         }
@@ -249,8 +258,8 @@ public partial class CalibrationWizard : Window
     {
         StopTone();
 
-        ResultGainsLeft  = ComputeGains(_leftThresholds);
-        ResultGainsRight = ComputeGains(_rightThresholds);
+        (ResultGainsLeft, ResultGainsRight) =
+            ComputeGains(_leftThresholds, _rightThresholds, (float)ThresholdSlider.Minimum);
 
         ResultGains = new float[10];
         for (int i = 0; i < 10; i++)
@@ -267,7 +276,7 @@ public partial class CalibrationWizard : Window
         BuildResultsGrid();
 
         NextButton.Content = "Apply";
-        SwapNextHandler(null, ApplyButton_Click);
+        _mode = Mode.Results;
     }
 
     private void BuildResultsGrid()
@@ -390,47 +399,46 @@ public partial class CalibrationWizard : Window
         PlayTone(CalFrequencies[freqIndex], isLeft ? -1f : 1f);
 
         NextButton.Content = "Done";
-        SwapNextHandler(ApplyButton_Click, RetestDone_Click);
+        _mode = Mode.Retest;
     }
 
-    private void RetestDone_Click(object? sender, RoutedEventArgs e)
+    private void FinishRetest()
     {
         float val = (float)ThresholdSlider.Value;
         if (_retestPhase == 0) _leftThresholds[_retestStep]  = val;
         else                   _rightThresholds[_retestStep] = val;
 
-        SwapNextHandler(RetestDone_Click, null);
         ShowResults();
     }
 
-    private void ApplyButton_Click(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// Turns thresholds into EQ gains: a frequency the listener needs louder than normal,
+    /// compared with the rest of their own hearing, is boosted, and one they hear unusually
+    /// well is cut. Both ears share one baseline so a weaker ear is actually lifted.
+    ///
+    /// A threshold at the slider's minimum only says "at least this good", so it gets no gain.
+    /// </summary>
+    internal static (float[] Left, float[] Right) ComputeGains(float[] left, float[] right, float minimumDb)
     {
-        Close(true);
-    }
+        float? Loss(float threshold, int i) =>
+            threshold <= minimumDb + 0.5f ? null : threshold - NormalThresholds[i];
 
-    // Swaps the NextButton click handler safely
-    private void SwapNextHandler(EventHandler<RoutedEventArgs>? remove, EventHandler<RoutedEventArgs>? add)
-    {
-        if (remove != null) NextButton.Click -= remove;
-        if (add    != null) NextButton.Click += add;
-        _nextHandler = add;
-    }
+        var losses = left.Select(Loss).Concat(right.Select(Loss))
+            .Where(l => l.HasValue).Select(l => l!.Value).OrderBy(l => l).ToArray();
+        float baseline = losses.Length == 0
+            ? 0f
+            : (losses[(losses.Length - 1) / 2] + losses[losses.Length / 2]) / 2f;
 
-    private static float[] ComputeGains(float[] thresholds)
-    {
-        float[] calGains = new float[FreqCount];
-        for (int i = 0; i < FreqCount; i++)
-            calGains[i] = Math.Clamp(-(thresholds[i] - ReferenceDb), -12f, 12f);
+        float[] Gains(float[] thresholds)
+        {
+            var result = new float[10];
+            for (int i = 0; i < FreqCount; i++)
+                if (Loss(thresholds[i], i) is float loss)
+                    result[CalBandIndices[i]] = Math.Clamp(loss - baseline, -12f, 12f);
+            return result;
+        }
 
-        float max = calGains.Max();
-        if (max > 0)
-            for (int i = 0; i < calGains.Length; i++)
-                calGains[i] -= max;
-
-        float[] result = new float[10];
-        for (int i = 0; i < CalBandIndices.Length; i++)
-            result[CalBandIndices[i]] = calGains[i];
-        return result;
+        return (Gains(left), Gains(right));
     }
 
     protected override void OnClosed(EventArgs e)

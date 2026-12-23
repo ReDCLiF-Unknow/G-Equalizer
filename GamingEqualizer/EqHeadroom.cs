@@ -9,7 +9,6 @@ public static class EqHeadroom
     /// presets that already fit inside it sound exactly as loud as before.</summary>
     private const double MinHeadroomDb = 6.0;
 
-    private const double SampleRate = 48000;
     private const double Q          = 1.41;
     private const int    Steps      = 300;   // 20 Hz - 20 kHz, about 30 points per octave
 
@@ -40,31 +39,9 @@ public static class EqHeadroom
             double f = 20 * Math.Pow(1000, (double)s / Steps);
             double total = 0;
             for (int i = 0; i < bands.Length && i < BandFrequencies.Length; i++)
-                total += PeakingGainDb(f, BandFrequencies[i], Math.Clamp(bands[i], -12f, 12f));
+                total += Biquad.PeakingDb(f, BandFrequencies[i], Math.Clamp(bands[i], -12f, 12f), Q);
             peak = Math.Max(peak, total);
         }
         return peak;
-    }
-
-    // Magnitude of a standard (RBJ cookbook) peaking biquad.
-    private static double PeakingGainDb(double f, double centre, double gainDb)
-    {
-        if (gainDb == 0) return 0;
-
-        double a     = Math.Pow(10, gainDb / 40);
-        double w0    = 2 * Math.PI * centre / SampleRate;
-        double alpha = Math.Sin(w0) / (2 * Q);
-        double b1    = -2 * Math.Cos(w0);
-        double w     = 2 * Math.PI * f / SampleRate;
-
-        double PowerOf(double c0, double c2)
-        {
-            double re = c0 + b1 * Math.Cos(w) + c2 * Math.Cos(2 * w);
-            double im = b1 * Math.Sin(w) + c2 * Math.Sin(2 * w);
-            return re * re + im * im;
-        }
-
-        return 10 * Math.Log10(
-            PowerOf(1 + alpha * a, 1 - alpha * a) / PowerOf(1 + alpha / a, 1 - alpha / a));
     }
 }

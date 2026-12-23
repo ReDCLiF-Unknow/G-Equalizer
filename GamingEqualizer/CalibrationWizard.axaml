@@ -72,7 +72,7 @@
 
             <Slider x:Name="ThresholdSlider"
                     Orientation="Horizontal"
-                    Minimum="-60" Maximum="0"
+                    Minimum="-90" Maximum="0"
                     Value="-30"
                     Width="300"
                     HorizontalAlignment="Center"/>

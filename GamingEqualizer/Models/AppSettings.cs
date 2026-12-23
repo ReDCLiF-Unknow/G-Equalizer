@@ -12,6 +12,14 @@ public class AppSettings
     public float[]? LastCalibration { get; set; }        // kept for backward compat (average)
     public float[]? LastCalibrationLeft  { get; set; }
     public float[]? LastCalibrationRight { get; set; }
+
+    /// <summary>Which version of the calibration maths produced the results above. Version 1
+    /// (3.0.4 and earlier, not recorded) was inverted: it cut what the user heard worst.</summary>
+    public const int CurrentCalibrationVersion = 2;
+    public int  CalibrationVersion     { get; set; } = 0;
+    /// <summary>Old results were discarded and the user has not been told yet.</summary>
+    public bool CalibrationResetNotice { get; set; } = false;
+
     public bool HasCompletedOnboarding { get; set; } = false;
     public float BoostDb { get; set; } = 0f;
     public bool BoostEnabled { get; set; } = false;
@@ -40,6 +48,9 @@ public class AppSettings
     public string HotkeyCycle  { get; set; } = "Ctrl+Alt+P";
     // Modifiers only; combined with 1..9 to jump straight to the nth preset.
     public string HotkeyPresetModifiers { get; set; } = "Ctrl+Alt";
+    // Replace, or Json.NET adds the saved entries to the defaults below and any default the
+    // user removed comes back on the next start.
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public Dictionary<string, string> ProcessPresetMap { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
         ["cs2.exe"]                        = "FPS",
@@ -65,6 +76,7 @@ public class AppSettings
                 // Re-apply OrdinalIgnoreCase comparer lost during JSON deserialization
                 settings.ProcessPresetMap = new Dictionary<string, string>(
                     settings.ProcessPresetMap, StringComparer.OrdinalIgnoreCase);
+                settings.DiscardInvertedCalibration();
                 return settings;
             }
         }
@@ -73,6 +85,23 @@ public class AppSettings
             Logger.Log($"Failed to load AppSettings: {ex.Message}");
         }
         return new AppSettings();
+    }
+
+    private void DiscardInvertedCalibration()
+    {
+        if (CalibrationVersion >= CurrentCalibrationVersion) return;
+        if (LastCalibration == null && LastCalibrationLeft == null && LastCalibrationRight == null) return;
+
+        // Applying a calibration also put its curve on the sliders. Clear that too, unless the
+        // user has since moved a slider or picked a preset.
+        if (ActivePreset == "" && LastCalibration != null && BandGains.SequenceEqual(LastCalibration))
+        {
+            BandGains    = new float[10];
+            ActivePreset = "Flat";
+        }
+
+        LastCalibration = LastCalibrationLeft = LastCalibrationRight = null;
+        CalibrationResetNotice = true;
     }
 
     public void Save()
