@@ -140,6 +140,24 @@ weeks.
    files are currently missing from the dev machine although its registry key remains.
    Then publish, and update the website's download link.
 
+10. **Microphone EQ built 2026-12-23 on `feature/mic-eq`, unreleased.** A Mic tab with its own
+   sliders, level, presets, export/import, share codes, on/off and a 5-second test recording
+   (memory only). Off by default. Windows only (`IEQBackend.SupportsMic`).
+   - **Scoping uses `Stage: capture`, not `Device:` patterns** as "Microphone EQ" below once
+     proposed. Checked in EqualizerAPO's source (`StageFilterFactory.cpp`): what follows is
+     skipped on every playback device, so no name matching is involved. The block must stay last
+     in `config.txt`, since the stage lasts to the end of the file.
+   - `config.txt` now has two halves, and `EQConfigWriter` keeps both so writing one never
+     drops the other. Quitting uses `BypassAll`; `Bypass` is headphones only.
+   - Hotkeys, auto-switching, tray and mini widget act on headphones only, on purpose.
+   - Mic presets live in `MicPresets` beside the exe and in `%AppData%`. Files carry
+     `Kind: "mic"` and share codes start with `mic:`, so neither side accepts the other's.
+   - Also fixed: a headset whose speakers and microphone share a name got the headphone EQ on
+     the mic. Such playback patterns now include the endpoint GUID.
+   - `EqBandControl` and `PresetChip` were pulled out of `MainWindow` so both sides share them.
+   Tested headlessly in a redirected copy. **Not tested with a real microphone or a running
+   EqualizerAPO**, nor whether Discord and games pick it up.
+
 **The README is no longer a stub.** It now carries the layout, the build, and
 the full release runbook including the two staging steps that have bitten every
 release (the `app-icon.ico` copy `makensis` needs, and quitting from the tray
@@ -620,7 +638,7 @@ Add/Remove Programs entry lives under `HKLM\SOFTWARE\WOW6432Node\...\Uninstall\G
 64-bit view. The Start Menu folder is the **per-user** one (`%APPDATA%\...\Start Menu\Programs\G-EQ`),
 not ProgramData. Checking the obvious paths reports false failures.
 
-### Microphone EQ (considered, deferred)
+### Microphone EQ (built since, see item 10 at the top; kept for the reasoning)
 
 Feasible — EqualizerAPO supports capture devices — and the blocker is now gone: `EQConfigWriter`
 emits `Device:`-scoped sections as of `d944e1a`.
