@@ -517,6 +517,12 @@ public partial class MainWindow : Window
         AddChip("Custom", onClick: null);
     }
 
+    private void RebuildPresetChips()
+    {
+        BuildPresetChips();
+        SetActiveChip(string.IsNullOrEmpty(_settings.ActivePreset) ? "Custom" : _settings.ActivePreset);
+    }
+
     /// <summary>
     /// Presets the user has not hidden. Everything that walks presets — the chip row,
     /// Cycle, and the 1..9 hotkeys — goes through here, so hiding one renumbers the
@@ -546,8 +552,31 @@ public partial class MainWindow : Window
             chip.Click += (_, _) => { chip.IsChecked = true; };
         }
 
-        _chips.Add((name, chip, chip));
-        ChipPanel.Children.Add(chip);
+        Control container = chip;
+        if (_presetManager.IsUserPreset(name) && onClick != null)
+        {
+            var deleteBtn = new Button
+            {
+                Content         = "✕",
+                FontSize        = 9,
+                Width           = 16,
+                Height          = 16,
+                Padding         = new Thickness(0),
+                Margin          = new Thickness(-6, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Theme           = IconButtonTheme
+            };
+            ToolTip.SetTip(deleteBtn, $"Delete preset '{name}'");
+            deleteBtn.Click += (_, _) => DeletePreset(name);
+
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(chip);
+            panel.Children.Add(deleteBtn);
+            container = panel;
+        }
+
+        _chips.Add((name, chip, container));
+        ChipPanel.Children.Add(container);
     }
 
     private void OnChipClick(string presetName)
@@ -907,9 +936,6 @@ public partial class MainWindow : Window
         ApplyIfEnabled();
     }
 
-    private static readonly string PresetsDir = Path.Combine(
-        AppDomain.CurrentDomain.BaseDirectory, "Presets");
-
     private async void ExportPreset_Click(object? sender, RoutedEventArgs e)
     {
         string presetName = string.IsNullOrEmpty(_settings.ActivePreset) ? "Custom" : _settings.ActivePreset;
@@ -956,15 +982,12 @@ public partial class MainWindow : Window
                 preset.Name = Path.GetFileNameWithoutExtension(path);
             foreach (char c in Path.GetInvalidFileNameChars())
                 preset.Name = preset.Name.Replace(c, '_');
-            var destPath = Path.Combine(PresetsDir, $"{preset.Name}.json");
-            if (File.Exists(destPath))
+            if (_presetManager.Presets.Any(p => p.Name.Equals(preset.Name, StringComparison.OrdinalIgnoreCase)))
             {
                 bool overwrite = await MsgBox.Confirm($"A preset named '{preset.Name}' already exists. Overwrite?", "Conflict", this);
                 if (!overwrite) return;
             }
-            Directory.CreateDirectory(PresetsDir);
-            File.WriteAllText(destPath, json);
-            HandleImportedPreset(preset);
+            AddUserPreset(preset);
             await MsgBox.Info($"Preset '{preset.Name}' imported.", "Imported", this);
         }
         catch (Exception ex)
@@ -1000,11 +1023,7 @@ public partial class MainWindow : Window
         if (!saved || saveDlg.PresetName == null) return;
         try
         {
-            Directory.CreateDirectory(PresetsDir);
-            var preset = new Preset { Name = saveDlg.PresetName, Bands = bands };
-            File.WriteAllText(Path.Combine(PresetsDir, $"{saveDlg.PresetName}.json"),
-                JsonConvert.SerializeObject(preset, Formatting.Indented));
-            HandleImportedPreset(preset);
+            AddUserPreset(new Preset { Name = saveDlg.PresetName, Bands = bands });
             await MsgBox.Info($"Preset '{saveDlg.PresetName}' added.", "Preset Added", this);
         }
         catch (Exception ex)
@@ -1045,11 +1064,7 @@ public partial class MainWindow : Window
         if (!saved || saveDlg.PresetName == null) return;
         try
         {
-            Directory.CreateDirectory(PresetsDir);
-            var preset = new Preset { Name = saveDlg.PresetName, Bands = bands };
-            File.WriteAllText(Path.Combine(PresetsDir, $"{saveDlg.PresetName}.json"),
-                JsonConvert.SerializeObject(preset, Formatting.Indented));
-            HandleImportedPreset(preset);
+            AddUserPreset(new Preset { Name = saveDlg.PresetName, Bands = bands });
             await MsgBox.Info($"AutoEQ profile '{saveDlg.PresetName}' imported.", "AutoEQ Imported", this);
         }
         catch (Exception ex)
@@ -1840,9 +1855,9 @@ public partial class MainWindow : Window
 
     private async void SavePresetButton_Click(object? sender, RoutedEventArgs e)
     {
-        var existingNames = _chips
-            .Where(c => c.Name != "Custom")
-            .Select(c => c.Name);
+        // Every preset, not just the visible chips — saving over a hidden one would
+        // silently replace it.
+        var existingNames = _presetManager.Presets.Select(p => p.Name);
 
         var dlg    = new SavePresetDialog(existingNames);
         bool saved = await dlg.ShowDialog<bool>(this);
@@ -1851,14 +1866,7 @@ public partial class MainWindow : Window
         string name = dlg.PresetName;
         try
         {
-            var preset = new Preset { Name = name, Bands = (float[])_settings.BandGains.Clone() };
-            var dir    = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Presets");
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, $"{name}.json"),
-                JsonConvert.SerializeObject(preset, Formatting.Indented));
-
-            _presetManager.Reload();
-            InsertPresetChip(name);
+            AddUserPreset(new Preset { Name = name, Bands = (float[])_settings.BandGains.Clone() });
             OnChipClick(name);
         }
         catch (Exception ex)
@@ -1867,81 +1875,32 @@ public partial class MainWindow : Window
         }
     }
 
-    private void InsertPresetChip(string name)
+    /// <summary>Saves a preset to the user's folder and shows it. Throws if it cannot be written.</summary>
+    private void AddUserPreset(Preset preset)
     {
-        var chip = new ToggleButton
-        {
-            Content = name,
-            Theme   = ChipTheme
-        };
-        chip.Click += (_, _) =>
-        {
-            if (_suppressPresetChange) return;
-            OnChipClick(name);
-        };
-
-        Control container;
-        if (!BuiltInPresets.Contains(name))
-        {
-            var deleteBtn = new Button
-            {
-                Content         = "✕",
-                FontSize        = 9,
-                Width           = 16,
-                Height          = 16,
-                Padding         = new Thickness(0),
-                Margin          = new Thickness(-6, 0, 4, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Theme           = IconButtonTheme
-            };
-            ToolTip.SetTip(deleteBtn, $"Delete preset '{name}'");
-            deleteBtn.Click += (_, _) => DeletePresetChip(name);
-
-            var panel = new StackPanel { Orientation = Orientation.Horizontal };
-            panel.Children.Add(chip);
-            panel.Children.Add(deleteBtn);
-            container = panel;
-        }
-        else
-        {
-            container = chip;
-        }
-
-        int idx = _chips.Count - 1; // insert before Custom
-        _chips.Insert(idx, (name, chip, container));
-        ChipPanel.Children.Insert(idx, container);
-
-        _miniWindow?.AddChip(name);
+        _presetManager.Save(preset);
+        RebuildPresetChips();
+        _miniWindow?.AddChip(preset.Name);
     }
 
-    private void HandleImportedPreset(Preset preset)
+    private void DeletePreset(string name)
     {
-        _presetManager.Reload();
-        if (_chips.Any(c => c.Name == preset.Name)) return;
-        InsertPresetChip(preset.Name);
-    }
-
-    private static readonly HashSet<string> BuiltInPresets =
-        new(StringComparer.OrdinalIgnoreCase) { "Flat", "FPS", "RPG", "Cinematic", "Music", "PUBG" };
-
-    private void DeletePresetChip(string name)
-    {
-        var destPath = Path.Combine(PresetsDir, $"{name}.json");
-        try { File.Delete(destPath); } catch { }
-
-        _presetManager.Reload();
-        var entry = _chips.FirstOrDefault(c => c.Name == name);
-        if (entry != default)
+        try
         {
-            _chips.Remove(entry);
-            ChipPanel.Children.Remove(entry.Container);
+            _presetManager.Delete(name);
+        }
+        catch (Exception ex)
+        {
+            ShowErrorBanner($"Failed to delete preset: {ex.Message}");
+            return;
         }
 
+        RebuildPresetChips();
+
+        // Deleting a replacement for a built-in brings the original back under the same name,
+        // so select that; otherwise fall back to Flat.
         if (_settings.ActivePreset == name)
-        {
-            _settings.ActivePreset = "Flat";
-            OnChipClick("Flat");
-        }
+            OnChipClick(_presetManager.Get(name)?.Name ?? "Flat");
     }
 
     // ── Win32 hotkey WndProc ─────────────────────────────────────────────────
@@ -2147,8 +2106,7 @@ public partial class MainWindow : Window
         }
 
         _settings.Save();
-        BuildPresetChips();
-        SetActiveChip(string.IsNullOrEmpty(_settings.ActivePreset) ? "Custom" : _settings.ActivePreset);
+        RebuildPresetChips();
     }
 
     // ── Customisable hotkeys ─────────────────────────────────────────────────
