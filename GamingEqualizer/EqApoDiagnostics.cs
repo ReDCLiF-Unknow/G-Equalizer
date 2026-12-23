@@ -52,7 +52,7 @@ public static class EqApoDiagnostics
     }
 
     /// <summary>Endpoint GUID of the default playback device, or null if it can't be read.</summary>
-    private static string? DefaultRenderEndpointGuid()
+    internal static string? DefaultRenderEndpointGuid()
     {
         try
         {

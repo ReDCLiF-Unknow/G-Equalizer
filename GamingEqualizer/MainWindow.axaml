@@ -16,7 +16,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="130"/>
                 <RowDefinition Height="*"/>
-                <RowDefinition Height="54"/>
+                <RowDefinition Height="Auto" MinHeight="54"/>
             </Grid.RowDefinitions>
 
             <!-- ── Titlebar ─────────────────────────────────────────────── -->
@@ -184,7 +184,7 @@
                     Background="{DynamicResource TitlebarBrush}"
                     BorderBrush="{DynamicResource SectionBorderBrush}"
                     BorderThickness="0,1,0,0">
-                <Grid Margin="16,0">
+                <Grid Margin="16,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -197,9 +197,14 @@
                                VerticalAlignment="Center"
                                Margin="0,0,12,0"/>
 
-                    <StackPanel x:Name="ChipPanel" Grid.Column="1"
-                                Orientation="Horizontal"
-                                VerticalAlignment="Center"/>
+                    <!-- Wraps, and scrolls past two rows, so extra presets stay reachable
+                         instead of running underneath Save and Calibrate. -->
+                    <ScrollViewer Grid.Column="1" MaxHeight="62"
+                                  VerticalAlignment="Center"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <WrapPanel x:Name="ChipPanel" Orientation="Horizontal" LineSpacing="6"/>
+                    </ScrollViewer>
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                         <Button x:Name="SavePresetButton"

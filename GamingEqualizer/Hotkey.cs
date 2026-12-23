@@ -73,6 +73,13 @@ public readonly record struct Hotkey(uint Modifiers, uint VirtualKey)
             return false;
         }
 
+        if (name.Length == 4 && name.StartsWith("Num", StringComparison.OrdinalIgnoreCase) &&
+            name[3] is >= '0' and <= '9')
+        {
+            vk = (uint)(0x60 + (name[3] - '0'));   // VK_NUMPAD0 = 0x60
+            return true;
+        }
+
         if (name.Length is 2 or 3 && (name[0] is 'F' or 'f') &&
             int.TryParse(name[1..], out int fn) && fn is >= 1 and <= 24)
         {

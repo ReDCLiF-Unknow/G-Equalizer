@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private readonly TextBlock[] _gainLabels   = new TextBlock[10];
     private readonly Rectangle[] _sliderFills  = new Rectangle[10];
     private readonly Ellipse[]   _sliderThumbs = new Ellipse[10];
+    private readonly SolidColorBrush?[] _sliderBrushes = new SolidColorBrush?[10];   // one per band, shared by its label, fill and thumb
 
     private const double SliderH  = 180;
     private const double CenterY  = SliderH / 2.0;
@@ -100,7 +101,6 @@ public partial class MainWindow : Window
     // most commonly a wireless headset reconnecting — with no event to distinguish that from a
     // capture we stopped on purpose. This flag is that distinction; the counter/window below
     // bound how many silent recovery attempts get made before giving up and telling the user.
-    private bool     _analyzerStoppingIntentionally;
     private int      _analyzerRecoveryAttempts;
     private DateTime _analyzerRecoveryWindowStart = DateTime.MinValue;
 
@@ -228,6 +228,7 @@ public partial class MainWindow : Window
 
         CheckEqBackendHealth();
         StartEqHealthTimer();
+        ShowCalibrationResetNotice();
 
         if (OperatingSystem.IsWindows())
         {
@@ -260,13 +261,7 @@ public partial class MainWindow : Window
         _autoPresetTimer?.Stop();
         _eqHealthTimer?.Stop();
 
-        // Same reasoning as StopAnalyzerIfIdle: Dispose() fires RecordingStopped synchronously,
-        // and without this flag HandleAnalyzerStopped would see AudioDriven still true (this
-        // does not touch _liveMode/_beatMode) and try to start a fresh capture on a window that
-        // is being torn down.
-        _analyzerStoppingIntentionally = true;
-        _spectrum?.Dispose();
-        _analyzerStoppingIntentionally = false;
+        DisposeAnalyzer();
 
         if (WindowState == WindowState.Normal)
         {
@@ -388,6 +383,7 @@ public partial class MainWindow : Window
             double t     = i / 9.0;
             var    color = BandColor(t);
             var    brush = new SolidColorBrush(color);
+            _sliderBrushes[idx] = brush;
 
             var gainLabel = new TextBlock
             {
@@ -587,9 +583,10 @@ public partial class MainWindow : Window
         for (int i = 0; i < 10; i++)
             _transitionTarget[i] = preset.Bands[i];
 
-        _settings.ActivePreset = presetName;
+        // The preset's own name: Get falls back to Flat when the requested one is gone.
+        _settings.ActivePreset = preset.Name;
         _settings.Save();
-        SetActiveChip(presetName);
+        SetActiveChip(preset.Name);
         StartPresetTransition();
     }
 
@@ -646,17 +643,23 @@ public partial class MainWindow : Window
 
     // ── State / events ───────────────────────────────────────────────────────
 
+    private bool _defaultPresetConsidered;
+
     private void RestoreState()
     {
-        if (_settings.BandGains.All(g => g == 0f) && !string.IsNullOrEmpty(_settings.DefaultPreset))
+        // Launch only. OnOpened runs again every time the window comes back from the tray, and
+        // by then all-zero gains mean the user chose Flat.
+        if (!_defaultPresetConsidered &&
+            _settings.BandGains.All(g => g == 0f) && !string.IsNullOrEmpty(_settings.DefaultPreset))
         {
             var defaultPreset = _presetManager.Get(_settings.DefaultPreset);
             if (defaultPreset != null)
             {
                 Array.Copy(defaultPreset.Bands, _settings.BandGains, 10);
-                _settings.ActivePreset = _settings.DefaultPreset;
+                _settings.ActivePreset = defaultPreset.Name;
             }
         }
+        _defaultPresetConsidered = true;
 
         _suppressSliderChange = true;
         for (int i = 0; i < 10; i++)
@@ -903,19 +906,8 @@ public partial class MainWindow : Window
         _settings.Save();
     }
 
-    private async void RerunCalibration_Click(object? sender, RoutedEventArgs e)
-    {
-        var wizard = new CalibrationWizard(_settings);
-        bool result = await wizard.ShowDialog<bool>(this);
-        if (result && wizard.ResultGains != null)
-        {
-            _settings.LastCalibration      = wizard.ResultGains;
-            _settings.LastCalibrationLeft  = wizard.ResultGainsLeft;
-            _settings.LastCalibrationRight = wizard.ResultGainsRight;
-            _settings.Save();
-            ApplyCalibrationGains(wizard.ResultGains);
-        }
-    }
+    private void RerunCalibration_Click(object? sender, RoutedEventArgs e)
+        => OpenCalibrationWizard();
 
     private void Boost_Changed(object? sender, RoutedEventArgs e)
     {
@@ -1149,18 +1141,53 @@ public partial class MainWindow : Window
     private void CalibrationButton_Click(object? sender, RoutedEventArgs e)
         => OpenCalibrationWizard();
 
+    private bool _calibrating;
+
     public async void OpenCalibrationWizard()
     {
-        var wizard = new CalibrationWizard(_settings);
-        bool result = await wizard.ShowDialog<bool>(this);
-        if (result && wizard.ResultGains != null)
+        if (_calibrating) return;
+
+        // Measure hearing, not the current preset. _calibrating also stops hotkeys and
+        // auto-switching from putting the EQ back mid-test.
+        _calibrating = true;
+        if (_settings.EqEnabled) SafeBypass();
+
+        CalibrationWizard wizard;
+        bool accepted;
+        try
         {
-            _settings.LastCalibration      = wizard.ResultGains;
-            _settings.LastCalibrationLeft  = wizard.ResultGainsLeft;
-            _settings.LastCalibrationRight = wizard.ResultGainsRight;
+            wizard   = new CalibrationWizard(_settings);
+            accepted = await wizard.ShowDialog<bool>(this);
+        }
+        finally
+        {
+            _calibrating = false;
+            if (_settings.EqEnabled) ApplyCurrentGains();
+        }
+
+        if (accepted && wizard.ResultGains != null)
+        {
+            _settings.LastCalibration        = wizard.ResultGains;
+            _settings.LastCalibrationLeft    = wizard.ResultGainsLeft;
+            _settings.LastCalibrationRight   = wizard.ResultGainsRight;
+            _settings.CalibrationVersion     = AppSettings.CurrentCalibrationVersion;
+            _settings.CalibrationResetNotice = false;
             _settings.Save();
             ApplyCalibrationGains(wizard.ResultGains);
         }
+    }
+
+    /// <summary>Says once that a pre-3.0.5 calibration was dropped. Waits for a time when the
+    /// window is on screen and nothing more important needs the banner.</summary>
+    private void ShowCalibrationResetNotice()
+    {
+        if (!_settings.CalibrationResetNotice || _standingWarning != null) return;
+        if (WindowState == WindowState.Minimized) return;
+
+        _settings.CalibrationResetNotice = false;
+        _settings.Save();
+        ShowHintBanner("Your hearing calibration has been cleared: earlier versions calculated it " +
+                       "the wrong way round. Click Calibrate to run it again.");
     }
 
     private void ApplyCalibrationGains(float[] gains)
@@ -1186,6 +1213,8 @@ public partial class MainWindow : Window
 
     private void ApplyCurrentGains()
     {
+        if (_calibrating) return;   // the wizard's tones must reach the ear unaltered
+
         try
         {
             if (_settings.LastCalibrationLeft != null && _settings.LastCalibrationRight != null)
@@ -1271,7 +1300,18 @@ public partial class MainWindow : Window
         ErrorBanner.IsVisible  = true;
     }
 
-    private void HideErrorBanner() => ErrorBanner.IsVisible = false;
+    /// <summary>
+    /// A problem that is still true, whatever else happens: EqualizerAPO missing or not attached.
+    /// Other messages may cover it for a while, but clearing them brings it back. Every
+    /// successful preset change clears the banner, which used to hide this for good.
+    /// </summary>
+    private string? _standingWarning;
+
+    private void HideErrorBanner()
+    {
+        if (_standingWarning != null) ShowErrorBanner(_standingWarning);
+        else ErrorBanner.IsVisible = false;
+    }
 
     /// <summary>
     /// Same banner, accent-coloured: this is guidance, not a failure.
@@ -1309,8 +1349,9 @@ public partial class MainWindow : Window
 
     private void ShowEqApoMissingBanner()
     {
-        ShowErrorBanner("EqualizerAPO is not installed at C:\\Program Files\\EqualizerAPO\\. " +
-                        "EQ controls are disabled. Install EqualizerAPO and restart the app.");
+        _standingWarning = "EqualizerAPO is not installed at C:\\Program Files\\EqualizerAPO\\. " +
+                           "EQ controls are disabled. Install EqualizerAPO and restart the app.";
+        ShowErrorBanner(_standingWarning);
         foreach (var s in _sliders) s.IsEnabled = false;
         ToggleButton.IsEnabled = false;
     }
@@ -1342,6 +1383,24 @@ public partial class MainWindow : Window
         _eqHealthTimer.Start();
     }
 
+    private string? _lastPlaybackDevice;
+
+    /// <summary>
+    /// config.txt lists the devices it applies to, so headphones connected after it was written
+    /// get no EQ until something writes it again.
+    /// </summary>
+    private async void ReapplyIfPlaybackDeviceChanged(string? device)
+    {
+        if (device == null || device == _lastPlaybackDevice) return;
+
+        bool first = _lastPlaybackDevice == null;
+        _lastPlaybackDevice = device;
+        if (first) return;   // startup has just written the config
+
+        await Task.Run(EQConfigWriter.RefreshDeviceScope);
+        if (_settings.EqEnabled) ApplyCurrentGains();
+    }
+
     private void CheckEqBackendHealth()
     {
         if (!_backend.IsAvailable)
@@ -1352,6 +1411,8 @@ public partial class MainWindow : Window
 
         if (!OperatingSystem.IsWindows()) return;
 
+        ReapplyIfPlaybackDeviceChanged(EqApoDiagnostics.DefaultRenderEndpointGuid());
+
         bool detached = EqApoDiagnostics.GetStatus() == EqApoStatus.NotAttached;
 
         // Only act on a change, so a repeating check neither re-shows a banner the user has
@@ -1359,15 +1420,17 @@ public partial class MainWindow : Window
         if (detached && !_apoWarningShown)
         {
             _apoWarningShown = true;
-            ShowErrorBanner(
+            _standingWarning =
                 "EqualizerAPO is installed but is not active on your current playback device, " +
                 "so the EQ will not change what you hear. Open " +
                 "C:\\Program Files\\EqualizerAPO\\Configurator.exe, tick that device, then reboot. " +
-                "If it still has no effect, also enable \"Install as SFX/EFX\" under Troubleshooting.");
+                "If it still has no effect, also enable \"Install as SFX/EFX\" under Troubleshooting.";
+            ShowErrorBanner(_standingWarning);
         }
         else if (!detached && _apoWarningShown)
         {
             _apoWarningShown = false;
+            _standingWarning = null;
             HideErrorBanner();
         }
     }
@@ -2049,8 +2112,8 @@ public partial class MainWindow : Window
 
         BannerHintBrush.Color = ThemeColors.Start;
 
-        for (int i = 0; i < _sliders.Length; i++)
-            UpdateSliderVisual(i);
+        for (int i = 0; i < _sliderBrushes.Length; i++)
+            if (_sliderBrushes[i] is { } brush) brush.Color = BandColor(i / 9.0);
 
         ApplyVizColorMode();
         SetEqState(_settings.EqEnabled, writeConfig: false);
@@ -2286,10 +2349,11 @@ public partial class MainWindow : Window
 
             if (_settings.ProcessPresetMap.TryGetValue(exe, out string? presetName) &&
                 presetName != _settings.ActivePreset &&
-                _presetManager.Get(presetName) != null)
+                _presetManager.Exists(presetName))
             {
                 OnChipClick(presetName);
                 RefreshTrayTooltip();
+                SyncMiniWindow();
             }
         }
         catch (Exception ex)
@@ -2349,7 +2413,13 @@ public partial class MainWindow : Window
         {
             var spectrum = new AudioSpectrumAnalyzer();
             spectrum.OnSpectrum = bars => Dispatcher.UIThread.InvokeAsync(() => OnSpectrumFrame(bars));
-            spectrum.OnStopped  = ex => Dispatcher.UIThread.InvokeAsync(() => HandleAnalyzerStopped(ex));
+            // The stop event arrives after the fact, even for a stop we asked for. Only act on it
+            // if this is still the capture in use: switching LIVE to BEAT stops one and starts
+            // another, and the old one's event used to be taken for the new one dying.
+            spectrum.OnStopped  = ex => Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_spectrum, spectrum)) HandleAnalyzerStopped(ex);
+            });
             spectrum.Start();
             _spectrum = spectrum;
             return true;
@@ -2371,7 +2441,6 @@ public partial class MainWindow : Window
     /// </summary>
     private void HandleAnalyzerStopped(Exception? ex)
     {
-        if (_analyzerStoppingIntentionally) return;   // we stopped it ourselves; nothing to do
         if (!AudioDriven) return;                     // already off; this event is stale
 
         Logger.Log($"Audio capture stopped unexpectedly (device change?): {ex?.Message ?? "no exception"}");
@@ -2381,8 +2450,7 @@ public partial class MainWindow : Window
         // rather than waiting out the TTL.
         EQConfigWriter.InvalidateDeviceScopeCache();
 
-        _spectrum?.Dispose();
-        _spectrum = null;
+        DisposeAnalyzer();
 
         var now = DateTime.UtcNow;
         if ((now - _analyzerRecoveryWindowStart).TotalSeconds > 5)
@@ -2408,16 +2476,19 @@ public partial class MainWindow : Window
                          "could not restart. Is a playback device available?");
     }
 
+    /// <summary>Clears the field first, which is what marks the stop as intentional.</summary>
+    private void DisposeAnalyzer()
+    {
+        var spectrum = _spectrum;
+        _spectrum = null;
+        spectrum?.Dispose();
+    }
+
     private void StopAnalyzerIfIdle()
     {
         if (AudioDriven) return;
 
-        // Dispose() synchronously fires RecordingStopped before returning, so the flag has to
-        // be set first — HandleAnalyzerStopped uses it to tell "we did this" from "it died".
-        _analyzerStoppingIntentionally = true;
-        _spectrum?.Dispose();
-        _spectrum = null;
-        _analyzerStoppingIntentionally = false;
+        DisposeAnalyzer();
 
         Array.Clear(_beatPulse);
         SetVizTargets();

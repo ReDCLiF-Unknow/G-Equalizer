@@ -129,6 +129,13 @@ public class EQConfigWriter
     /// something has already observed a device change, so the 30s TTL is not the only path.</summary>
     public static void InvalidateDeviceScopeCache() => _scopeCachedAt = DateTime.MinValue;
 
+    /// <summary>Re-reads the device list now. Slow (~400 ms), so call it off the UI thread.</summary>
+    public static void RefreshDeviceScope()
+    {
+        _cachedScopeLine = ComputeRenderDeviceScopeLine();
+        _scopeCachedAt   = DateTime.UtcNow;
+    }
+
     private static string? RenderDeviceScopeLine()
     {
         if (!OperatingSystem.IsWindows()) return null;
@@ -241,7 +248,6 @@ public class EQConfigWriter
     {
         try
         {
-            Directory.CreateDirectory(EqApoDir);
             File.WriteAllLines(ConfigPath, lines);
             error = null;
             return true;

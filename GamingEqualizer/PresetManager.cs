@@ -74,6 +74,9 @@ public class PresetManager
     public Preset? Get(string name) =>
         Presets.FirstOrDefault(p => p.Name == name) ?? Presets.FirstOrDefault(p => p.Name == "Flat");
 
+    /// <summary>True if the preset exists. <see cref="Get"/> cannot tell: it falls back to Flat.</summary>
+    public bool Exists(string name) => Presets.Any(p => p.Name == name);
+
     /// <summary>True if the preset is the user's own, and so can be deleted.</summary>
     public bool IsUserPreset(string name) => _userFiles.ContainsKey(name);
 

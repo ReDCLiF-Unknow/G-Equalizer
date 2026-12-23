@@ -46,7 +46,7 @@ public partial class MiniWindow : Window
     {
         MiniChipPanel.Children.Clear();
         _chips.Clear();
-        foreach (var preset in _presetManager.Presets)
+        foreach (var preset in _presetManager.Presets.Where(p => !_settings.HiddenPresets.Contains(p.Name)))
         {
             string name = preset.Name;
             var chip = new ToggleButton

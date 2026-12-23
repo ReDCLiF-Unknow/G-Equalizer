@@ -57,11 +57,26 @@ Page custom EqualizerAPOPage
 
 ; ── Custom page: EqualizerAPO notice ─────────────────────────────────────────
 
+; Puts EqualizerAPO's install folder in $0, or "" if it is not installed.
+;
+; NSIS is a 32-bit program, so without SetRegView it reads the 32-bit registry and never sees
+; EqualizerAPO's 64-bit key: up to 3.0.4 every G-EQ update ran EqualizerAPO's setup again over
+; a working install. The DLL check covers a key left behind after the files are gone.
+!macro FindEqualizerAPO
+    SetRegView 64
+    ReadRegStr $0 HKLM "${EQAPO_REG}" "InstallPath"
+    SetRegView lastused
+    ${If} $0 != ""
+    ${AndIfNot} ${FileExists} "$0\*.dll"
+        StrCpy $0 ""
+    ${EndIf}
+!macroend
+
 Function EqualizerAPOPage
     ; This only decides whether to show the page. Whether to *install* is
     ; decided again in the section below — NSIS does not run `Page custom`
     ; functions under /S, so nothing set here survives a silent install.
-    ReadRegStr $0 HKLM "${EQAPO_REG}" "InstallPath"
+    !insertmacro FindEqualizerAPO
     ${If} $0 != ""
         Abort   ; skip the page — already installed
     ${EndIf}
@@ -90,7 +105,7 @@ Section "EqualizerAPO" SEC_EQAPO
     ; `Page custom` functions are skipped on a silent install, so a /S run
     ; would otherwise see an unset flag and reinstall EqualizerAPO on top of
     ; a working one — detaching it from the user's playback device.
-    ReadRegStr $0 HKLM "${EQAPO_REG}" "InstallPath"
+    !insertmacro FindEqualizerAPO
     ${If} $0 != ""
         DetailPrint "EqualizerAPO already installed — skipping."
         Goto done
@@ -170,7 +185,9 @@ Section "Uninstall"
     ; with or without G-EQ installed — so uninstalling while the EQ is on would leave the user
     ; permanently equalised, with nothing left on the machine to explain it or switch it off.
     ; EqualizerAPO itself is deliberately not uninstalled; the user may be using it separately.
+    SetRegView 64   ; the key is 64-bit only, see FindEqualizerAPO
     ReadRegStr $0 HKLM "${EQAPO_REG}" "ConfigPath"
+    SetRegView lastused
     ${If} $0 != ""
         ClearErrors
         FileOpen $1 "$0\config.txt" w

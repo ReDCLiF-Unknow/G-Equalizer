@@ -6,12 +6,20 @@ public class WindowsEQBackend : IEQBackend
 
     public bool IsAvailable => EQConfigWriter.IsEqualizerApoInstalled();
 
-    public void Apply(float[] bands, float boostDb) =>
-        _writer.Apply(bands, boostDb);
+    // Nothing to write to without EqualizerAPO. Writing anyway used to create its folder, after
+    // which IsAvailable reported it as installed.
+    public void Apply(float[] bands, float boostDb)
+    {
+        if (IsAvailable) _writer.Apply(bands, boostDb);
+    }
 
-    public void ApplyPerEar(float[] left, float[] right, float boostDb) =>
-        _writer.ApplyPerEar(left, right, boostDb);
+    public void ApplyPerEar(float[] left, float[] right, float boostDb)
+    {
+        if (IsAvailable) _writer.ApplyPerEar(left, right, boostDb);
+    }
 
-    public void Bypass() =>
-        _writer.Bypass();
+    public void Bypass()
+    {
+        if (IsAvailable) _writer.Bypass();
+    }
 }

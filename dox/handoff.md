@@ -95,6 +95,29 @@ weeks.
    source. **The ✕ buttons have not been seen on screen**, and the macOS/Linux preamp
    change is compile-verified only.
 
+8. **Full bug sweep, 2026-12-23, unreleased.** Fourteen bugs, all present in 3.0.4:
+   - **Installer never saw an existing EqualizerAPO.** NSIS is 32-bit and read the 32-bit
+     registry; the key is 64-bit only. So every update re-ran EqualizerAPO's setup, the
+     silent-install fix in item 2 did not actually work, and uninstalling never reset
+     `config.txt`. Now uses `SetRegView 64`. **Until this ships, do not tell anyone to
+     update by installing over the top.** The detection was run for real; a full install was not.
+   - **Calibration was inverted**: it cut what the listener heard worst. Now gain follows
+     loss relative to normal hearing (ISO 226) around one baseline for both ears. Thresholds
+     at the slider's minimum (now -90) count as unknown. Old results are discarded on load
+     (`CalibrationVersion`) and the user is told once.
+   - **Apply overwrote the right ear's 125 Hz result**, because the XAML click handler was
+     never detached. One handler with a `Mode` now. The EQ is also bypassed during the test.
+   - EqualizerAPO warnings now survive a preset click (`_standingWarning`). LIVE to BEAT no
+     longer switches both off. Reopening from the tray no longer replaces Flat with the
+     default preset. Removed game links stay removed. AutoEQ import handles shelves and
+     corrects for band overlap. A new default device gets the EQ within 15 s. Preset chips
+     wrap. Numpad hotkeys parse. Accent recolours sliders at once. The mini widget respects
+     hidden presets. A missing preset no longer shows a wrong name.
+   - Also: without EqualizerAPO, a preset click used to create its config folder, after which
+     the app believed it was installed. Share codes containing NaN are rejected.
+   Tested by running a copy of the app under Avalonia.Headless with its paths redirected,
+   which avoids the elevation problem that blocks UI automation of the real build.
+
 **The README is no longer a stub.** It now carries the layout, the build, and
 the full release runbook including the two staging steps that have bitten every
 release (the `app-icon.ico` copy `makensis` needs, and quitting from the tray
