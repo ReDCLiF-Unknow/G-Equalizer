@@ -118,6 +118,17 @@ weeks.
    Tested by running a copy of the app under Avalonia.Headless with its paths redirected,
    which avoids the elevation problem that blocks UI automation of the real build.
 
+9. **3.0.5 is built locally on `release/3.0.5`, not published.** The installer and uninstaller
+   now refuse to run over a running G-EQ (`RequireAppClosed`): a normal run asks to quit it and
+   offers Retry, a silent one exits with code 2 and changes nothing. Before, a silent update left
+   the old exe in place, reported success and registered the new version.
+   Install, update, uninstall and the running-app cases were tested with a copy of the script
+   pointed at a scratch folder and HKCU test keys; the published exe was started unelevated with
+   `__COMPAT_LAYER=RunAsInvoker`. **Still to do by hand:** one real elevated install with
+   EqualizerAPO, a reboot, a listen, and a second run to see its setup skipped. EqualizerAPO's
+   files are currently missing from the dev machine although its registry key remains.
+   Then publish, and update the website's download link.
+
 **The README is no longer a stub.** It now carries the layout, the build, and
 the full release runbook including the two staging steps that have bitten every
 release (the `app-icon.ico` copy `makensis` needs, and quitting from the tray
