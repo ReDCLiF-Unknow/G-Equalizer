@@ -1,6 +1,17 @@
 # G-EQ — Handoff Document
 
-## ⏭️ Start here (2026-09-29)
+## ⏭️ Start here (2026-12-23)
+
+**3.0.5 is shipped**, and the website points at it. It carries the September fixes plus everything
+in items 7-9 below, so read "unreleased" there as "released in 3.0.5".
+
+**Published before the by-hand checks in item 9 were reported done.** Still worth doing: a real
+elevated install with EqualizerAPO, a reboot, a listen, a second run to see EqualizerAPO's setup
+skipped, and one calibration by ear. If something is wrong, fix it as 3.0.6.
+
+---
+
+## Start here (2026-09-29)
 
 **3.0.4 is shipped.** Tagged `v3.0.4` (at `4ce440d`), released with
 `G-EQ-Setup-3.0.4.exe` attached, and the website is live again at
@@ -118,7 +129,7 @@ weeks.
    Tested by running a copy of the app under Avalonia.Headless with its paths redirected,
    which avoids the elevation problem that blocks UI automation of the real build.
 
-9. **3.0.5 is built locally on `release/3.0.5`, not published.** The installer and uninstaller
+9. The installer and uninstaller
    now refuse to run over a running G-EQ (`RequireAppClosed`): a normal run asks to quit it and
    offers Retry, a silent one exits with code 2 and changes nothing. Before, a silent update left
    the old exe in place, reported success and registered the new version.
